@@ -78,6 +78,7 @@ static void startTurn(RobotContext& ctx, char dir, bool align, bool countsCorner
   r.turnCountsCorner = countsCorner;
   r.turnMinDeg = minDeg;
   r.turnCaught = false;
+  r.searchFoundMm = -1e9f;         // thao tac re moi: khong de dong ho SEARCH cu con hieu luc
   if (align && ctx.p.alignMm > 0) {
     setState(ctx, State::ALIGN);
   } else {
@@ -88,14 +89,17 @@ static void startTurn(RobotContext& ctx, char dir, bool align, bool countsCorner
 
 static void startUturn(RobotContext& ctx) {
   ctx.run.uturnPhase = 0;
+  ctx.run.turnCaught = false;
+  ctx.run.searchFoundMm = -1e9f;
   setState(ctx, State::UTURN);
 }
 
-static void enterSearch(RobotContext& ctx) {
+static void enterSearch(RobotContext& ctx, bool resetClock = false) {
   RunState& r = ctx.run;
   // Vua TIM THAY LINE nhung bam chua duoc searchProgressMm da mat lai -> van la lan tim cu,
   // giu nguyen dong ho (truoc day dem lai tu 0 moi lan -> mat ngoai chop line la quay mai).
-  if (pathMm(ctx) - r.searchFoundMm >= ctx.p.searchProgressMm) r.searchStartMs = ctx.nowMs;
+  // Rieng khi vao tu TURN_TIMEOUT (pathMm khong tang khi quay tai cho): luon reset dong ho.
+  if (resetClock || pathMm(ctx) - r.searchFoundMm >= ctx.p.searchProgressMm) r.searchStartMs = ctx.nowMs;
   emit(ctx, Ev::SEARCH_ENTER);
   setState(ctx, State::SEARCH);
 }
@@ -112,10 +116,11 @@ static void enterProbe(RobotContext& ctx, const LineFeatures& f) {
   r.seenL = f.leftWide;
   r.seenR = f.rightWide;
   r.seenFull = f.fullBar;
-  r.probeBrake = r.ctl.curBase > ctx.p.speedMed;
+  r.probeBrake = ctx.p.probeBrakeMs > 0 && r.ctl.curBase > ctx.p.speedMed;
   r.wideEnded = false;
   r.wideTicks = 0;
   r.aheadHist = 0;
+  r.probeInvTicks = 0;
   setState(ctx, State::PROBE);
 }
 
@@ -126,16 +131,18 @@ void decideJunction(RobotContext& ctx) {
   RunState& r = ctx.run;
   const Params& p = ctx.p;
   Navigator& nav = r.nav;
-  float c;
 
-  // 0) "Vach ngang" thuc ra la mep vung dao mau -> doi mau, khong phai nut giao
-  if (!r.inverted && singleLine(invert(ctx.raw), c)) { setInverted(ctx, true);  resumeFollow(ctx, true); return; }
-  if (r.inverted && singleLine(ctx.raw, c))            { setInverted(ctx, false); resumeFollow(ctx, true); return; }
+  // 0) "Vach ngang" thuc ra la mep vung dao mau -> can xac nhan >= invConfirm chu ky lien tiep
+  //    trong PROBE (tranh 1 chu ky nhieu / loa tren nga 3-4 lam lat nham dao mau)
+  if (r.probeInvTicks >= p.invConfirm) {
+    setInverted(ctx, !r.inverted);
+    resumeFollow(ctx, true);
+    return;
+  }
 
-  // "Con line phia truoc": bo phieu 2/3 chu ky cuoi (truoc day 1 mau -> 1 chu ky nhieu la doi
-  // nga 3 thanh goc vuong hoac nguoc lai)
+  // "Con line phia truoc": bo phieu 2/3 chu ky cuoi sau khi qua vach ngang
   uint8_t h = r.aheadHist & 7;
-  bool ahead = ((h & 1) + ((h >> 1) & 1) + ((h >> 2) & 1)) >= 2;
+  bool ahead = r.wideEnded && (((h & 1) + ((h >> 1) & 1) + ((h >> 2) & 1)) >= 2);
   // Xe vao cheo: nua trai / nua phai thay vach o 2 chu ky khac nhau -> van la vach du.
   // (Truoc day cung 1 nga 4: vao thang -> "vach ngang, di thang"; vao cheo -> nut giao, re.)
   bool full = r.seenFull || (r.seenL && r.seenR);
@@ -160,8 +167,18 @@ void decideJunction(RobotContext& ctx) {
 
   if (!ahead && !canL && !canR) { resumeFollow(ctx, false); return; }
 
-  // 3) Dang quay ve tu duong cut -> chon nhanh chua thu (truoc bo loc vach ngang)
+  // 3) Dang quay ve tu duong cut -> chon nhanh chua thu.
+  //    Neu gap vach ngang/go giam toc (full && ahead) ma nut tren dinh stack KHONG phai nga 4
+  //    (opts != 7) va dang bat ignoreCrossbars -> do la go giam toc / nga 4 da bo qua luc vao,
+  //    KHONG duoc pop nham nut nga 3 tren stack.
   if (nav.backtracking && nav.top > 0) {
+    bool topIsFourWay = (nav.stack[nav.top - 1].opts == 7);
+    if (full && ahead && p.ignoreCrossbars && !topIsFourWay) {
+      emit(ctx, Ev::CROSSBAR_IGNORED);
+      r.bumpQuietUntilMm = pathMm(ctx) + p.bumpQuietMm;
+      resumeFollow(ctx, true);
+      return;
+    }
     char target;
     char rel = nav.backtrackStep(p.backtrackPref, target);
     emit(ctx, Ev::BACKTRACK, target, (int16_t)rel);
@@ -309,14 +326,21 @@ static MotorCommand doProbe(RobotContext& ctx) {
   r.seenL |= f.leftWide;
   r.seenR |= f.rightWide;
   r.seenFull |= f.fullBar;
-  r.aheadHist = (uint8_t)((r.aheadHist << 1) | ((r.lineMask & AHEAD_MASK) ? 1 : 0));
+
+  float c;
+  bool invOk = r.inverted ? singleLine(ctx.raw, c) : singleLine(invert(ctx.raw), c);
+  r.probeInvTicks = invOk ? (uint8_t)(r.probeInvTicks + 1) : 0;
 
   bool wideNow = f.wide();
   if (wideNow) {
     r.wideEnded = false;
-  } else if (!r.wideEnded) {
-    r.wideEnded = true;
-    r.wideEndMm = pathMm(ctx);
+    r.aheadHist = 0;               // khong de bit cua chinh vach ngang lan vao aheadHist
+  } else {
+    if (!r.wideEnded) {
+      r.wideEnded = true;
+      r.wideEndMm = pathMm(ctx);
+    }
+    r.aheadHist = (uint8_t)((r.aheadHist << 1) | ((r.lineMask & AHEAD_MASK) ? 1 : 0));
   }
   if ((r.wideEnded && pathMm(ctx) - r.wideEndMm >= p.probeAfterMm) || stateMm(ctx) >= p.probeMaxMm) {
     decideJunction(ctx);
@@ -329,12 +353,16 @@ static MotorCommand doProbe(RobotContext& ctx) {
 
 static MotorCommand doAlign(RobotContext& ctx) {
   RunState& r = ctx.run;
-  if (stateMm(ctx) >= ctx.p.alignMm) {
+  const Params& p = ctx.p;
+  const LineFeatures& f = ctx.feat;
+  if (stateMm(ctx) >= p.alignMm) {
     r.turnNeedClear = centerOn(ctx);
     setState(ctx, State::TURN);
-    return pivotCmd(r.turnDir, ctx.p.speedTurn);
+    return pivotCmd(r.turnDir, p.speedTurn);
   }
-  return straight(ctx.p.speedProbe);
+  // Giu thang theo nhanh truoc mat (neu co) trong 150 mm ALIGN de khong troi lech khi khong co encoder
+  if (f.count == 1 && !f.wide()) return mixDrive(p.speedProbe, 0.5f * p.Kp * f.mainErr, 0, p);
+  return straight(p.speedProbe);
 }
 
 static MotorCommand doTurn(RobotContext& ctx) {
@@ -345,16 +373,18 @@ static MotorCommand doTurn(RobotContext& ctx) {
   // Nua cam bien phia re (re phai: S5..S7) quet toi line moi truoc; line cu (duong thang o nga 3)
   // nam o nua ben kia nen khong bi nham.
   uint8_t lead = (r.turnDir == 'L') ? OUTER_L : OUTER_R;
+  uint8_t trail = (r.turnDir == 'L') ? OUTER_R : OUTER_L;
 
   if (r.turnNeedClear) {
     if (!center) r.turnNeedClear = false;
   } else if (deg >= r.turnMinDeg) {
-    if (center) {
+    // Neu mat ngoai phia re da bat line (turnCaught) ma line vuot qua S4 sang nua ben kia (trail)
+    // thi cung thoat ngay de PD keo ve, tranh quay lo them 1000 ms roi TURN_TIMEOUT.
+    if (center || (r.turnCaught && (r.lineMask & trail))) {
       bool counted = r.turnCountsCorner;
-      char d = r.turnDir;
       resumeFollow(ctx, false);
       if (counted) checkArm(ctx);
-      return pivotCmd(d, p.speedTurnSlow);
+      return brakeCmd();           // ham da xoay nhe 1 nhip thay vi tiep tuc pivotCmd
     }
     if (!r.turnCaught && (r.lineMask & lead)) {    // pha 2: mat ngoai da bat line
       r.turnCaught = true;
@@ -370,7 +400,7 @@ static MotorCommand doTurn(RobotContext& ctx) {
   if (timeout) {
     emit(ctx, Ev::TURN_TIMEOUT, r.turnDir);
     r.ctl.lastErr = (r.turnDir == 'L') ? -3.0f : 3.0f;
-    enterSearch(ctx);
+    enterSearch(ctx, true);
     return coastCmd();
   }
   return pivotCmd(r.turnDir, r.turnCaught ? p.speedTurnSlow : p.speedTurn);
@@ -394,17 +424,19 @@ static MotorCommand doGap(RobotContext& ctx) {
   return straight(p.speedGap);
 }
 
-// Pha 0: lui ve dau line. Pha 1: lui them chut. Pha 2: quay tai cho ~180 do, bat line.
+// Pha 0: lui ve dau line. Pha 1: lui them chut. Pha 2: quay tai cho ~180 do, 2 pha bat line.
 static MotorCommand doUturn(RobotContext& ctx) {
   RunState& r = ctx.run;
   const Params& p = ctx.p;
   if (r.uturnPhase == 0) {
+    if (stateMs(ctx) < 24) return coastCmd();      // giam xung dong truoc khi dao chieu lui
     if (r.lineMask) {
       r.uturnPhase = 1;
       r.uturnSeenMm = pathMm(ctx);
     } else if (stateMm(ctx) >= p.deadEndMm + 60.0f) {
       r.uturnPhase = 2;
       r.turnNeedClear = false;
+      r.turnCaught = false;
       restartClock(ctx);
     } else {
       return straight(-p.speedGap);
@@ -413,21 +445,33 @@ static MotorCommand doUturn(RobotContext& ctx) {
   if (r.uturnPhase == 1) {
     if (pathMm(ctx) - r.uturnSeenMm < p.uturnBackExtraMm) return straight(-p.speedGap);
     r.uturnPhase = 2;
-    r.turnNeedClear = centerOn(ctx);
+    r.turnNeedClear = (r.lineMask != 0);           // cho tat ca mat roi khoi line cu
+    r.turnCaught = false;
     restartClock(ctx);
   }
+  if (stateMs(ctx) < 20) return coastCmd();        // giam xung dong truoc khi quay tai cho
   bool center = centerOn(ctx);
   float deg = stateDeg(ctx);
+  uint8_t lead = (p.uturnDir == 'L') ? OUTER_L : OUTER_R;
+  uint8_t trail = (p.uturnDir == 'L') ? OUTER_R : OUTER_L;
   if (r.turnNeedClear) {
-    if (!center) r.turnNeedClear = false;
-  } else if (deg >= p.uturnMinDeg && center) {
-    emit(ctx, Ev::UTURN_DONE);
-    resumeFollow(ctx, false);
-    return pivotCmd(p.uturnDir, p.speedTurnSlow);
+    if (!r.lineMask) r.turnNeedClear = false;
+  } else if (deg >= p.uturnMinDeg) {
+    if (center || (r.turnCaught && (r.lineMask & trail))) {
+      emit(ctx, Ev::UTURN_DONE);
+      resumeFollow(ctx, false);
+      return brakeCmd();
+    }
+    if (!r.turnCaught && (r.lineMask & lead)) {
+      r.turnCaught = true;
+      r.turnCatchMs = ctx.nowMs;
+      emit(ctx, Ev::TURN_CATCH, p.uturnDir);
+    }
   }
-  if (deg >= p.uturnMaxDeg || stateMs(ctx) >= 4000) { stopRun(ctx, Ev::UTURN_FAIL); return brakeCmd(); }
-  int s = (!r.turnNeedClear && deg >= p.uturnMinDeg && r.lineMask) ? p.speedTurnSlow : p.speedTurn;
-  return pivotCmd(p.uturnDir, s);
+  bool timeout = r.turnCaught ? (ctx.nowMs - r.turnCatchMs >= p.turnCatchMs)
+                              : (deg >= p.uturnMaxDeg || stateMs(ctx) >= 4000);
+  if (timeout) { stopRun(ctx, Ev::UTURN_FAIL); return brakeCmd(); }
+  return pivotCmd(p.uturnDir, r.turnCaught ? p.speedTurnSlow : p.speedTurn);
 }
 
 static MotorCommand doSearch(RobotContext& ctx) {

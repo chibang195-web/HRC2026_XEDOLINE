@@ -75,19 +75,23 @@ void robotInit(RobotContext& ctx, const Params& p) {
   ctx.p = p;
 }
 
-// Phat hien vao/ra vung dao mau (khong xet trong PROBE: decideJunction xu ly sau vach)
+// Phat hien vao/ra vung dao mau: chi xet khi dang bam line (FOLLOW / ACUTE_PREP).
+// Khong xet trong ALIGN/TURN/UTURN/GAP/SEARCH (quet xien qua 2 nhanh nga 3/4 de bat nham dao mau);
+// PROBE tu dem probeInvTicks va xu ly trong decideJunction.
 static void updateInversion(RobotContext& ctx) {
   RunState& r = ctx.run;
   State s = ctx.state;
-  if (s == State::PROBE || s == State::FINISH) return;
+  if (s != State::FOLLOW && s != State::ACUTE_PREP) {
+    r.invTicks = 0;
+    return;
+  }
   float c;
   bool ok = r.inverted ? singleLine(ctx.raw, c) : singleLine(invert(ctx.raw), c);
-  bool tracking = (s == State::FOLLOW || s == State::ACUTE_PREP);
-  if (ok && tracking && fabsf(c - r.ctl.lastErr) > ctx.p.invContMax) ok = false;   // phai lien tuc
+  if (ok && fabsf(c - r.ctl.lastErr) > ctx.p.invContMax) ok = false;   // phai lien tuc
   r.invTicks = ok ? (uint8_t)(r.invTicks + 1) : 0;
   if (r.invTicks >= ctx.p.invConfirm) {
     fsm::setInverted(ctx, !r.inverted);
-    if (tracking) fsm::resumeFollow(ctx, true);
+    fsm::resumeFollow(ctx, true);
   }
 }
 
