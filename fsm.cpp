@@ -25,16 +25,31 @@ static void stopRun(RobotContext& ctx, Ev why) {
   setState(ctx, State::STOPPED);
 }
 
+static bool canArmAtCorner(const RobotContext& ctx, char dir, float clearMm) {
+  const RunState& r = ctx.run;
+  const Params& p = ctx.p;
+  if (r.armed || r.nav.backtracking) return false;
+  if (p.finCornerDir && dir != p.finCornerDir) return false;
+  if (r.nav.junctionCount < p.finAfterJunctions) return false;
+  if (r.nav.cornersAfterJ < p.finAfterCorners) return false;
+  if (ctx.nowMs - r.runStartMs < p.finMinRunMs) return false;
+  if (pathMm(ctx) < p.finMinPathMm) return false;
+  if (clearMm < p.finMinClearMm) return false;
+  return true;
+}
+
+static void armFinishNow(RobotContext& ctx) {
+  RunState& r = ctx.run;
+  if (r.armed) return;
+  r.armed = true;
+  r.finPendingArm = false;
+  r.armMm = pathMm(ctx);
+  emit(ctx, Ev::ARMED);
+}
+
 static void checkArm(RobotContext& ctx) {
   RunState& r = ctx.run;
-  const Params& p = ctx.p;
-  if (r.armed) return;
-  if (r.nav.junctionCount >= p.finAfterJunctions && r.nav.cornersAfterJ >= p.finAfterCorners &&
-      ctx.nowMs - r.runStartMs >= p.finMinRunMs) {
-    r.armed = true;
-    r.armMm = pathMm(ctx);
-    emit(ctx, Ev::ARMED);
-  }
+  if (r.finPendingArm) armFinishNow(ctx);
 }
 
 void setInverted(RobotContext& ctx, bool inv) {
@@ -160,6 +175,9 @@ void decideJunction(RobotContext& ctx) {
     char d = canL ? 'L' : 'R';
     bool counts = !nav.backtracking;
     if (counts) nav.cornersAfterJ++;
+    float clearMm = pathMm(ctx) - r.lastCornerMm;
+    r.lastCornerMm = pathMm(ctx);
+    if (counts && canArmAtCorner(ctx, d, clearMm)) r.finPendingArm = true;
     emit(ctx, Ev::CORNER, d, (int16_t)nav.cornersAfterJ);
     startTurn(ctx, d, true, counts, p.turnMinDeg);
     return;
@@ -236,8 +254,12 @@ static MotorCommand doFollow(RobotContext& ctx, const SensorInput& in, float dt,
   r.lastSeen = r.lineMask;
   r.lineEverSeen = true;
 
+  // Khi da ARM che do RUN (doan thang cuoi vao o dich): tat PROBE va ACUTE_PREP
+  // de vien mong cua o dich 300x300 khong kich hoat nham nut giao/goc lam xe be ra ngoai o.
+  bool finalRun = r.armed && p.finMode == FinishMode::RUN;
+
   // Vach ngang / goc / nut giao
-  if (f.wide() && ctx.nowMs >= r.probeLockUntilMs) {
+  if (!finalRun && f.wide() && ctx.nowMs >= r.probeLockUntilMs) {
     bool quiet = f.fullBar && pathMm(ctx) < r.bumpQuietUntilMm && !r.nav.nextIsCrossing(p.route);
     if (quiet) {
       r.wideTicks = 0;
@@ -250,7 +272,7 @@ static MotorCommand doFollow(RobotContext& ctx, const SensorInput& in, float dt,
   }
 
   // Goc nhon: 2 cum tach roi
-  if (f.hasSplit) {
+  if (!finalRun && f.hasSplit) {
     if (++r.splitTicks >= p.acuteConfirm) {
       r.acuteSide = f.splitSide;
       r.acuteStartMm = r.acuteLastSplitMm = pathMm(ctx);
@@ -289,6 +311,7 @@ static MotorCommand acuteTurn(RobotContext& ctx) {
   char d = r.acuteSide;
   bool counts = !r.nav.backtracking;
   if (counts) r.nav.cornersAfterJ++;
+  r.lastCornerMm = pathMm(ctx);
   emit(ctx, Ev::ACUTE_TURN, d, (int16_t)r.nav.cornersAfterJ);
   startTurn(ctx, d, false, counts, 30.0f);
   return pivotCmd(d, ctx.p.speedTurn);
@@ -481,6 +504,7 @@ static MotorCommand doSearch(RobotContext& ctx) {
     emit(ctx, Ev::SEARCH_FOUND);
     r.searchFoundMm = pathMm(ctx);
     resumeFollow(ctx, false);
+    if (r.finPendingArm) armFinishNow(ctx);        // du phong neu TURN o goc dich bi timeout sang SEARCH
     return straight(p.speedTurnSlow);
   }
   if (ctx.nowMs - r.searchStartMs >= p.searchMaxMs) { stopRun(ctx, Ev::SEARCH_TIMEOUT); return brakeCmd(); }

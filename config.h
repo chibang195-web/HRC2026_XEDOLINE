@@ -19,27 +19,29 @@ struct Params {
 
   // ---------------- Mo hinh toc do (hieu chinh bang lenh v/k o console) ----------------
   // v(pwm) = mmPerPwm * (|pwm| - pwmDead)  [mm/s], tre bac 1 voi hang so tauMs
-  float mmPerPwm   = 3.2f;    // uoc luong ban dau: ~450 mm/s o PWM 180
+  // Do thuc te: PWM 140 -> 120 mm/s (PWM 150 = 136 mm/s, PWM 230 = 235 mm/s)
+  float mmPerPwm   = 1.237f;
   float pwmDead    = 40.0f;
   float tauMs      = 60.0f;
   float pivotSlip  = 0.85f;   // quay tai cho banh truot -> goc thuc nho hon goc tinh
 
   // ---------------- Toc do (PWM 0..255, DRV8833 slow decay) ----------------
+  // Da giam ~30% toc do thuc theo mo hinh v(pwm) = mmPerPwm*(pwm - 40), giu san >= 135-140 tranh khong quay noi.
   int pwmMax        = 255;
-  int speedBoost    = 255;   // doan thang dai
-  int speedStraight = 230;   // |e| <= 0.5
-  int speedSharp    = 150;   // cua gat (severity >= 3)
-  int speedMed      = 200;   // > muc nay khi vao nut giao -> phanh nhe
-  int speedAcute    = 140;   // dang theo nhanh chinh cua goc nhon
-  int speedProbe    = 150;   // qua nut giao / ALIGN
-  int speedTurn     = 180;   // quay tai cho
-  int speedTurnSlow = 120;   // sap bat lai line
-  int speedGap      = 170;   // qua khoang mat line, lui khi quay dau
-  int speedSearch   = 180;
+  int speedBoost    = 190;   // doan thang dai (-30% tu 255 -> ~186 mm/s)
+  int speedStraight = 175;   // |e| <= 0.5 (-30% tu 230 -> ~167 mm/s)
+  int speedSharp    = 135;   // cua gat (san an toan tranh stall, ~118 mm/s)
+  int speedMed      = 155;   // -30% tu 200
+  int speedAcute    = 135;   // dang theo nhanh chinh cua goc nhon
+  int speedProbe    = 135;   // qua nut giao / ALIGN
+  int speedTurn     = 160;   // quay tai cho (giam tu 180, giu du mo-men xoay)
+  int speedTurnSlow = 140;   // sap bat lai line (giu 140 de khong khung/stutter)
+  int speedGap      = 140;   // qua khoang mat line, lui khi quay dau
+  int speedSearch   = 155;
   int speedSearchIn = 60;    // banh trong khi tim (lui)
-  int speedFinish   = 140;   // sau khi arm: cham + on dinh -> dung chinh xac
-  int reverseLimit  = -150;  // FOLLOW khong cho banh lui nhanh hon muc nay
-  int rampStep      = 6;     // tang toc toi da moi chu ky
+  int speedFinish   = 140;   // giu dung muc PWM da do v140 (120 mm/s) -> finRunMm chinh xac nhat
+  int reverseLimit  = -130;  // FOLLOW khong cho banh lui nhanh hon muc nay
+  int rampStep      = 4;     // tang toc muot hon (giam tu 6 -> it soc dong/on dinh hon)
 
   // ---------------- PD bam line (e: don vi vi tri cam bien, 7 mat: -3..+3) ----------------
   float Kp     = 35.0f;
@@ -68,12 +70,10 @@ struct Params {
   // moi quay -> cam bien bat line thang huong. Mo phong 2D (lech khi thoat TURN):
   //   motor tre 60 ms: 90 -> ~23 do, 150 -> ~6 do | tre 100 ms: 90 -> ~16 do, 150 -> ~0 do.
   // Van re nghieng vao trong -> tang them; quay xong phai be nguoc lai -> giam.
-  float alignMm        = 150.0f;  // truoc: 90
-  float turnMinDeg     = 45.0f;  // ~30 do that: tranh bat nham nhanh thang o nga 3/4 (truoc: 25)
-  // Goc UOC LUONG (odometry bao du ~1.5 lan, nhu uturnMinDeg 280 ~ 180 that):
-  // 240 uoc luong ~ 160 that. Khong de cao hon: quay ~170 that se bat lai chinh line vua di toi.
-  float turnMaxDeg     = 240.0f;  // pha quet nhanh (truoc: 200 ~ 133 that)
-  uint32_t turnMaxMs   = 2500;    // pha quet nhanh (truoc: 1500)
+  float alignMm        = 150.0f;  // odometry da chuan: 150 + ~30 PROBE = 180 mm (truc sat goc 212 mm)
+  float turnMinDeg     = 35.0f;   // goc that (~35 do): tranh bat nham nhanh thang o nga 3/4
+  float turnMaxDeg     = 155.0f;  // goc that (~155 do): khong quay qua 170 do bat lai line cu
+  uint32_t turnMaxMs   = 2500;    // pha quet nhanh
   uint32_t turnCatchMs = 1000;    // mat ngoai da bat line -> toi da bay lau de quay cham dua ve S4
   float bumpQuietMm    = 250.0f; // sau 1 vach ngang da bo qua: 3 go cach 100 mm khong PROBE lai
   bool  ignoreCrossbars = true;
@@ -82,8 +82,8 @@ struct Params {
   float deadEndMm      = 110.0f; // > 70 mm (khoang mat line dai nhat) + du phong
   float startGraceMm   = 250.0f; // xuat phat chua thay line: cu di thang
   float uturnBackExtraMm = 15.0f;
-  float uturnMinDeg    = 240.0f;  // goc UOC LUONG (~160 that; truoc: 280): co du du phong khi pin day
-  float uturnMaxDeg    = 440.0f;  // pha quet nhanh (truoc: 350): tranh UTURN_FAIL khi pin yeu/san rit
+  float uturnMinDeg    = 130.0f;  // goc da chuan theo mmPerPwm = 1.237
+  float uturnMaxDeg    = 260.0f;
   char  uturnDir       = 'L';
   uint32_t searchMaxMs = 1500;
   // Tim thay line nhung bam chua duoc bay nhieu mm da mat lai -> coi la cung 1 lan tim,
@@ -95,21 +95,27 @@ struct Params {
   // Goc 1 huong khong tinh. Rong = moi nut dung defaultChoice.
   // Uu tien TRAI truoc: L -> S -> R (ca luc vao nut lan dau lan luc backtrack).
   // Showoff: nga ba canh duoi = thang + nhanh phai (bay), khong co trai -> van di thang.
-  const char* route = "";
+  const char* route = "S";
   char defaultChoice  = 'L';     // nhanh khong co -> S -> R
   char defaultTChoice = 'L';     // nga ba chu T (khong co duong thang)
   const char* backtrackPref = "LSR";
 
-  // ---------------- Ve dich ----------------
-  // Arm khi: >= finAfterJunctions nut giao, sau nut giao cuoi >= finAfterCorners goc, va da
-  // chay >= finMinRunMs. Chi xet ngay sau khi xong 1 goc -> diem moc quang duong ro rang.
-  // DEM GOC TU LOG lan chay thu: cua R80 co the duoc tinh la goc.
-  int      finAfterJunctions = 1;
+  // ---------------- Ve dich (hardcode sa ban SHOWOFF 23/11/2026) ----------------
+  // Chi ARM dung tai goc vuong 90 do PHAI tren-phai (truoc o dich 713 mm):
+  //   - huong goc phai la 'R' (bo qua cua 'L' o R80 va cho chuyen R500 -> thang tren)
+  //   - tong quang >= finMinPathMm (4100 mm: cao hon R80 cuoi, thap hon goc tren-phai ca khi k140 doc thieu)
+  //   - doan muot truoc goc >= finMinClearMm (550 mm: loai sach chuoi R80 cach nhau ~200-350 mm)
+  int      finAfterJunctions = 0;      // khong phu thuoc dem nut giao (nhung route="S" van di thang qua nut)
   int      finAfterCorners   = 1;
-  uint32_t finMinRunMs       = 8000;   // dat ~85% thoi gian 1 vong do duoc
+  char     finCornerDir      = 'R';    // chi arm o goc re PHAI (0 = bat ky)
+  uint32_t finMinRunMs       = 4000;   // chan nham goc duoi-phai luc moi xuat phat (~1.5 s)
+  float    finMinPathMm      = 4100.0f; // an toan ca khi 1 diem k140 doc thieu o toc cao (R80 <= 3500, goc dich ~4800-6650)
+  float    finMinClearMm     = 550.0f;  // R80 cach nhau <= 350 mm; doan thang truoc goc dich >= 650-1000 mm
   FinishMode finMode         = FinishMode::RUN;
-  // RUN: = d(diem arm -> tam o) + (L/2 - s) - o. Showoff: 713 + 113 - d_arm - o (do lai!)
-  float finRunMm           = 760.0f;
+  // Hinh hoc truc banh: tam o cach goc tren-phai 713 mm; xe dai 237 mm (217 truoc truc, 20 sau truc)
+  // -> truc banh dung o 614.5 mm cach goc tren-phai la giua o 300x300 (du +-31.5 mm 2 dau).
+  // Chay o speedFinish=140 (dung muc da do v140=120 mm/s), tru quang phanh ~10 mm -> 605 mm.
+  float finRunMm           = 605.0f;
   float finLineEndMoveMm   = -37.0f;   // mep xa: -(150 + s - L/2 + o); mep gan: +(150 - s + L/2 - o)
   float finCrossbarMoveMm  = 264.0f;   // 150 - s + L/2 - o
   uint32_t finBrakeMs      = 150;

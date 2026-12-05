@@ -81,7 +81,8 @@ void robotInit(RobotContext& ctx, const Params& p) {
 static void updateInversion(RobotContext& ctx) {
   RunState& r = ctx.run;
   State s = ctx.state;
-  if (s != State::FOLLOW && s != State::ACUTE_PREP) {
+  if ((s != State::FOLLOW && s != State::ACUTE_PREP) ||
+      (r.armed && ctx.p.finMode == FinishMode::RUN)) {
     r.invTicks = 0;
     return;
   }
