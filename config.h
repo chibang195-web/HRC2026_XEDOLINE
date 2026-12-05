@@ -64,7 +64,11 @@ struct Params {
   float probeAfterMm   = 15.0f;  // het vach ngang -> chay them roi moi xet "con line phia truoc"
   float probeMaxMm     = 80.0f;
   uint32_t probeBrakeMs = 25;
-  float alignMm        = 90.0f;  // chay thang truoc khi quay (cam bien cach truc 212 mm)
+  // Chay thang truoc khi quay (cam bien cach truc 212 mm): de truc banh toi gan vach nhanh roi
+  // moi quay -> cam bien bat line thang huong. Mo phong 2D (lech khi thoat TURN):
+  //   motor tre 60 ms: 90 -> ~23 do, 150 -> ~6 do | tre 100 ms: 90 -> ~16 do, 150 -> ~0 do.
+  // Van re nghieng vao trong -> tang them; quay xong phai be nguoc lai -> giam.
+  float alignMm        = 150.0f;  // truoc: 90
   float turnMinDeg     = 25.0f;  // quay it nhat bay nhieu moi chap nhan bat line
   // Goc UOC LUONG (odometry bao du ~1.5 lan, nhu uturnMinDeg 280 ~ 180 that):
   // 240 uoc luong ~ 160 that. Khong de cao hon: quay ~170 that se bat lai chinh line vua di toi.
