@@ -22,7 +22,7 @@ const char* evName(Ev e) {
     "GOC NHON: bao nham", "VACH NGANG -> di thang",
     "VE NUT GIAO (backtrack)", "DUONG CUT -> quay dau", "HET LINE PHIA TRUOC -> di thang",
     "BAT LAI LINE", "VANG KHOI LINE -> tim", "TIM THAY LINE", "TIM QUA LAU -> dung",
-    "QUAY KHONG THAY LINE -> tim", "QUAY DAU XONG", "QUAY DAU THAT BAI -> dung",
+    "QUAY KHONG THAY LINE -> tim", "MAT NGOAI BAT LINE -> quay cham ve S4", "QUAY DAU XONG", "QUAY DAU THAT BAI -> dung",
     "ARM VE DICH", "DICH: du quang sau arm -> phanh", "DICH: het line -> phanh",
     "DICH: vach vien o", "DA DUNG TRONG O DICH",
     "VAT CAN -> dung (chua co vong qua)", "STACK DAY -> bo nut cu nhat"};

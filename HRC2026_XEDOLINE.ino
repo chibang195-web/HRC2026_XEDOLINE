@@ -1,5 +1,5 @@
 // ============================================================================
-//  FILE XUAT TU DONG tu XEDOLINE/ (2026-12-05 10:26) boi tools/export_arduino.ps1
+//  FILE XUAT TU DONG tu XEDOLINE/ (2026-12-05 11:14) boi tools/export_arduino.ps1
 //  KHONG sua o day: sua trong XEDOLINE/ roi xuat lai.
 //
 //  Arduino IDE (core esp32 >= 3.x), Tools:

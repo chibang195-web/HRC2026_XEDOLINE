@@ -77,6 +77,7 @@ static void startTurn(RobotContext& ctx, char dir, bool align, bool countsCorner
   r.turnDir = dir;
   r.turnCountsCorner = countsCorner;
   r.turnMinDeg = minDeg;
+  r.turnCaught = false;
   if (align && ctx.p.alignMm > 0) {
     setState(ctx, State::ALIGN);
   } else {
@@ -341,24 +342,38 @@ static MotorCommand doTurn(RobotContext& ctx) {
   const Params& p = ctx.p;
   bool center = centerOn(ctx);
   float deg = stateDeg(ctx);
+  // Nua cam bien phia re (re phai: S5..S7) quet toi line moi truoc; line cu (duong thang o nga 3)
+  // nam o nua ben kia nen khong bi nham.
+  uint8_t lead = (r.turnDir == 'L') ? OUTER_L : OUTER_R;
 
   if (r.turnNeedClear) {
     if (!center) r.turnNeedClear = false;
-  } else if (deg >= r.turnMinDeg && center) {
-    bool counted = r.turnCountsCorner;
-    char d = r.turnDir;
-    resumeFollow(ctx, false);
-    if (counted) checkArm(ctx);
-    return pivotCmd(d, p.speedTurnSlow);
+  } else if (deg >= r.turnMinDeg) {
+    if (center) {
+      bool counted = r.turnCountsCorner;
+      char d = r.turnDir;
+      resumeFollow(ctx, false);
+      if (counted) checkArm(ctx);
+      return pivotCmd(d, p.speedTurnSlow);
+    }
+    if (!r.turnCaught && (r.lineMask & lead)) {    // pha 2: mat ngoai da bat line
+      r.turnCaught = true;
+      r.turnCatchMs = ctx.nowMs;
+      emit(ctx, Ev::TURN_CATCH, r.turnDir);
+    }
   }
-  if (deg >= p.turnMaxDeg || stateMs(ctx) >= p.turnMaxMs) {
+
+  // Pha 1 (quet nhanh) bi gioi han goc/thoi gian. Pha 2 (da thay line) chi bi gioi han thoi gian
+  // rieng: khong bo cuoc khi line da nam o mat ngoai, chi con vai do nua la toi S4.
+  bool timeout = r.turnCaught ? (ctx.nowMs - r.turnCatchMs >= p.turnCatchMs)
+                              : (deg >= p.turnMaxDeg || stateMs(ctx) >= p.turnMaxMs);
+  if (timeout) {
     emit(ctx, Ev::TURN_TIMEOUT, r.turnDir);
     r.ctl.lastErr = (r.turnDir == 'L') ? -3.0f : 3.0f;
     enterSearch(ctx);
     return coastCmd();
   }
-  int s = (!r.turnNeedClear && deg >= r.turnMinDeg && r.lineMask) ? p.speedTurnSlow : p.speedTurn;
-  return pivotCmd(r.turnDir, s);
+  return pivotCmd(r.turnDir, r.turnCaught ? p.speedTurnSlow : p.speedTurn);
 }
 
 static MotorCommand doGap(RobotContext& ctx) {

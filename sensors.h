@@ -22,6 +22,8 @@ constexpr uint8_t AHEAD_MASK  = bitRange((N - 1) / 2 - 1, N / 2 + 1);  // giua +
 constexpr uint8_t MID_MASK    = AHEAD_MASK;
 constexpr uint8_t CENTER_MASK = bitRange((N - 1) / 2, N / 2);      // le: 1 mat giua; chan: 2 mat giua
 constexpr int     FULL_BAR    = N - 1;                             // >= N-1 mat LIEN NHAU = vach ngang du
+constexpr uint8_t OUTER_L     = bitRange(0, (N - 1) / 2 - 1);       // 7 mat: S1..S3 (0x07)
+constexpr uint8_t OUTER_R     = bitRange(N / 2 + 1, N - 1);         // 7 mat: S5..S7 (0x70)
 constexpr uint8_t EDGE_L = 0x01;
 constexpr uint8_t EDGE_R = (uint8_t)(1u << (N - 1));
 

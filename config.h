@@ -66,8 +66,11 @@ struct Params {
   uint32_t probeBrakeMs = 25;
   float alignMm        = 90.0f;  // chay thang truoc khi quay (cam bien cach truc 212 mm)
   float turnMinDeg     = 25.0f;  // quay it nhat bay nhieu moi chap nhan bat line
-  float turnMaxDeg     = 200.0f;
-  uint32_t turnMaxMs   = 1500;
+  // Goc UOC LUONG (odometry bao du ~1.5 lan, nhu uturnMinDeg 280 ~ 180 that):
+  // 240 uoc luong ~ 160 that. Khong de cao hon: quay ~170 that se bat lai chinh line vua di toi.
+  float turnMaxDeg     = 240.0f;  // pha quet nhanh (truoc: 200 ~ 133 that)
+  uint32_t turnMaxMs   = 2500;    // pha quet nhanh (truoc: 1500)
+  uint32_t turnCatchMs = 1000;    // mat ngoai da bat line -> toi da bay lau de quay cham dua ve S4
   float bumpQuietMm    = 250.0f; // sau 1 vach ngang da bo qua: 3 go cach 100 mm khong PROBE lai
   bool  ignoreCrossbars = true;
 

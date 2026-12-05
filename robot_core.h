@@ -60,6 +60,8 @@ struct RunState {
   bool  turnNeedClear = false;
   bool  turnCountsCorner = false;
   float turnMinDeg = 25;
+  bool  turnCaught = false;        // mat ngoai phia re da bat line -> dang quay cham dua line ve S4
+  uint32_t turnCatchMs = 0;
   uint8_t uturnPhase = 0;
   float uturnSeenMm = 0;
 
