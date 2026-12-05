@@ -49,6 +49,7 @@ struct RunState {
   bool  wideEnded = false;
   float wideEndMm = 0;
   uint8_t aheadHist = 0;           // 3 bit: S3..S5 co line o 3 chu ky gan nhat (bo phieu 2/3)
+  uint8_t probeInvTicks = 0;       // dem chu ky lien tiep thay line dao mau trong PROBE
 
   // SEARCH: dong ho khong dem lai khi chi chop thay line roi mat ngay
   uint32_t searchStartMs = 0;

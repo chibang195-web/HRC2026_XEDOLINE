@@ -63,13 +63,13 @@ struct Params {
   // ---------------- Nut giao / goc ----------------
   float probeAfterMm   = 15.0f;  // het vach ngang -> chay them roi moi xet "con line phia truoc"
   float probeMaxMm     = 80.0f;
-  uint32_t probeBrakeMs = 25;
+  uint32_t probeBrakeMs = 0;     // 0: bo phanh cung khi vao PROBE (tranh sut ap/khung o nut giao)
   // Chay thang truoc khi quay (cam bien cach truc 212 mm): de truc banh toi gan vach nhanh roi
   // moi quay -> cam bien bat line thang huong. Mo phong 2D (lech khi thoat TURN):
   //   motor tre 60 ms: 90 -> ~23 do, 150 -> ~6 do | tre 100 ms: 90 -> ~16 do, 150 -> ~0 do.
   // Van re nghieng vao trong -> tang them; quay xong phai be nguoc lai -> giam.
   float alignMm        = 150.0f;  // truoc: 90
-  float turnMinDeg     = 25.0f;  // quay it nhat bay nhieu moi chap nhan bat line
+  float turnMinDeg     = 45.0f;  // ~30 do that: tranh bat nham nhanh thang o nga 3/4 (truoc: 25)
   // Goc UOC LUONG (odometry bao du ~1.5 lan, nhu uturnMinDeg 280 ~ 180 that):
   // 240 uoc luong ~ 160 that. Khong de cao hon: quay ~170 that se bat lai chinh line vua di toi.
   float turnMaxDeg     = 240.0f;  // pha quet nhanh (truoc: 200 ~ 133 that)
@@ -82,8 +82,8 @@ struct Params {
   float deadEndMm      = 110.0f; // > 70 mm (khoang mat line dai nhat) + du phong
   float startGraceMm   = 250.0f; // xuat phat chua thay line: cu di thang
   float uturnBackExtraMm = 15.0f;
-  float uturnMinDeg    = 280.0f;  // goc UOC LUONG (odometry chua hieu chinh): do tren xe that 2026-12-04
-  float uturnMaxDeg    = 350.0f;
+  float uturnMinDeg    = 240.0f;  // goc UOC LUONG (~160 that; truoc: 280): co du du phong khi pin day
+  float uturnMaxDeg    = 440.0f;  // pha quet nhanh (truoc: 350): tranh UTURN_FAIL khi pin yeu/san rit
   char  uturnDir       = 'L';
   uint32_t searchMaxMs = 1500;
   // Tim thay line nhung bam chua duoc bay nhieu mm da mat lai -> coi la cung 1 lan tim,
