@@ -70,6 +70,8 @@ struct RunState {
 
   // ve dich
   bool  armed = false;
+  bool  finPendingArm = false;     // da xac nhan dung goc truoc dich -> kich hoat ARM ngay khi quay xong
+  float lastCornerMm = 0;          // odo.pathMm tai goc gan nhat (de do doan muot truoc goc dich)
   float armMm = 0;
   uint8_t finPhase = 0;
   float finMoveMm = 0;
